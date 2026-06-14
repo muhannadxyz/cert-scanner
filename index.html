@@ -1,0 +1,981 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Certificate Risk Scanner</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22><text y=%2219%22 font-size=%2220%22>🔒</text></svg>" />
+  <style>
+    :root {
+      --bg-start: #0c0e2a;
+      --bg-end: #1b1240;
+      --panel: rgba(255, 255, 255, 0.04);
+      --panel-border: rgba(255, 255, 255, 0.09);
+      --text: #eef0fb;
+      --text-muted: #9a9dc2;
+      --accent-1: #7c5cff;
+      --accent-2: #4f8cff;
+
+      --green: #3ddc97;
+      --green-bg: rgba(61, 220, 151, 0.1);
+      --yellow: #ffc857;
+      --yellow-bg: rgba(255, 200, 87, 0.1);
+      --red: #ff6b81;
+      --red-bg: rgba(255, 107, 129, 0.1);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      margin: 0;
+      padding: 0;
+      color: var(--text);
+      background: radial-gradient(circle at 20% 0%, #2a1f5e 0%, var(--bg-start) 45%, var(--bg-end) 100%);
+      min-height: 100vh;
+      position: relative;
+      overflow-x: hidden;
+    }
+
+    /* Soft floating color blobs behind the glass panels */
+    body::before, body::after {
+      content: '';
+      position: fixed;
+      border-radius: 50%;
+      filter: blur(90px);
+      opacity: 0.35;
+      z-index: -1;
+      pointer-events: none;
+    }
+
+    body::before {
+      width: 420px;
+      height: 420px;
+      top: -120px;
+      left: -120px;
+      background: var(--accent-1);
+    }
+
+    body::after {
+      width: 380px;
+      height: 380px;
+      bottom: -100px;
+      right: -100px;
+      background: var(--accent-2);
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 22px 40px;
+      border-bottom: 1px solid var(--panel-border);
+    }
+
+    .nav .logo {
+      font-weight: 800;
+      font-size: 1.05rem;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--text);
+    }
+
+    .nav .logo span {
+      background: linear-gradient(90deg, var(--accent-1), var(--accent-2));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .nav .tag {
+      font-size: 0.8rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .container {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 56px 20px 80px;
+    }
+
+    .hero {
+      text-align: center;
+      margin-bottom: 36px;
+    }
+
+    h1 {
+      font-size: 2.4rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin: 0 0 10px;
+      background: linear-gradient(90deg, #ffffff 30%, var(--accent-1) 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .subtitle {
+      color: var(--text-muted);
+      margin: 0;
+      font-size: 1.05rem;
+    }
+
+    .search-row {
+      display: flex;
+      gap: 12px;
+      margin: 36px 0 28px;
+    }
+
+    #domainInput {
+      flex: 1;
+      padding: 14px 18px;
+      font-size: 1rem;
+      border: 1px solid var(--panel-border);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text);
+    }
+
+    #domainInput::placeholder { color: var(--text-muted); }
+
+    #domainInput:focus {
+      outline: none;
+      border-color: var(--accent-1);
+      box-shadow: 0 0 0 3px rgba(124, 92, 255, 0.2);
+    }
+
+    button {
+      padding: 14px 28px;
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      color: #fff;
+      background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0) 50%),
+        linear-gradient(160deg, #3c2a6e 0%, #1c1335 100%);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 8px;
+      cursor: pointer;
+      box-shadow: 0 4px 16px rgba(15, 8, 38, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+      transition: filter 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    button:hover {
+      filter: brightness(1.15);
+      transform: translateY(-1px);
+      box-shadow: 0 6px 20px rgba(15, 8, 38, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    }
+
+    button:disabled { opacity: 0.5; cursor: default; transform: none; filter: none; }
+
+    .card, .risk-banner {
+      position: relative;
+      background: linear-gradient(155deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.02) 60%), var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 16px;
+      backdrop-filter: blur(20px) saturate(180%);
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      box-shadow:
+        0 8px 32px rgba(5, 3, 20, 0.35),
+        inset 0 1px 0 rgba(255, 255, 255, 0.16),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.03);
+      overflow: hidden;
+      transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+    }
+
+    .card:hover, .risk-banner:hover {
+      transform: translateY(-2px);
+      border-color: rgba(255, 255, 255, 0.18);
+      box-shadow:
+        0 12px 40px rgba(5, 3, 20, 0.45),
+        inset 0 1px 0 rgba(255, 255, 255, 0.2),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+    }
+
+    .card {
+      padding: 22px 26px;
+      margin-bottom: 20px;
+    }
+
+    .card h2 {
+      margin-top: 0;
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .risk-banner {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 18px 22px;
+      margin-bottom: 20px;
+      font-weight: 700;
+    }
+
+    .risk-banner.green {
+      background: linear-gradient(155deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.02) 60%), var(--green-bg);
+      color: var(--green); border-color: rgba(61, 220, 151, 0.3);
+    }
+    .risk-banner.yellow {
+      background: linear-gradient(155deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.02) 60%), var(--yellow-bg);
+      color: var(--yellow); border-color: rgba(255, 200, 87, 0.3);
+    }
+    .risk-banner.red {
+      background: linear-gradient(155deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.02) 60%), var(--red-bg);
+      color: var(--red); border-color: rgba(255, 107, 129, 0.3);
+    }
+
+    .risk-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      box-shadow: 0 0 12px currentColor;
+    }
+
+    .risk-dot.green { background: var(--green); }
+    .risk-dot.yellow { background: var(--yellow); }
+    .risk-dot.red { background: var(--red); }
+
+    .risk-banner .risk-text { font-weight: 400; flex: 1; color: var(--text); }
+
+    dl.details {
+      display: grid;
+      grid-template-columns: 160px 1fr;
+      row-gap: 4px;
+      column-gap: 12px;
+      margin: 0;
+    }
+
+    dl.details dt {
+      color: var(--text-muted);
+      font-weight: 600;
+      padding: 8px 0;
+    }
+
+    dl.details dd {
+      margin: 0;
+      padding: 8px 10px;
+      border-radius: 6px;
+      word-break: break-word;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    dl.details dd:hover {
+      background: rgba(124, 92, 255, 0.14);
+      color: #cdbfff;
+    }
+
+    dl.details dd .copy-icon {
+      opacity: 0;
+      font-size: 0.8rem;
+      transition: opacity 0.15s ease;
+      flex-shrink: 0;
+    }
+
+    dl.details dd:hover .copy-icon { opacity: 0.7; }
+
+    /* Subdomain inventory */
+    .sub-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .sub-filter {
+      flex: 1;
+      padding: 9px 12px;
+      font-size: 0.9rem;
+      border: 1px solid var(--panel-border);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text);
+    }
+
+    .sub-filter::placeholder { color: var(--text-muted); }
+
+    .sub-filter:focus {
+      outline: none;
+      border-color: var(--accent-1);
+      box-shadow: 0 0 0 3px rgba(124, 92, 255, 0.18);
+    }
+
+    .sub-list {
+      max-height: 260px;
+      overflow-y: auto;
+      margin: 0;
+      padding-left: 0;
+      list-style: none;
+      border: 1px solid var(--panel-border);
+      border-radius: 8px;
+    }
+
+    .sub-list li {
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--panel-border);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.9rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      cursor: pointer;
+      transition: background 0.15s ease, padding-left 0.15s ease;
+    }
+
+    .sub-list li:last-child { border-bottom: none; }
+    .sub-list li:nth-child(even) { background: rgba(255, 255, 255, 0.02); }
+
+    .sub-list li:hover {
+      background: rgba(124, 92, 255, 0.14);
+      padding-left: 22px;
+    }
+
+    .sub-list li.hidden { display: none; }
+
+    .sub-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+      flex-shrink: 0;
+    }
+
+    .sub-list li:hover .sub-actions { opacity: 0.8; }
+
+    .sub-actions span {
+      cursor: pointer;
+      font-size: 0.85rem;
+    }
+
+    .sub-actions span:hover { color: var(--accent-1); }
+
+    .sub-empty {
+      padding: 14px 16px;
+      color: var(--text-muted);
+      font-size: 0.9rem;
+    }
+
+    .sub-count {
+      color: var(--text-muted);
+      font-weight: 400;
+      font-size: 0.8rem;
+      text-transform: none;
+      letter-spacing: 0;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 28px;
+      left: 50%;
+      transform: translate(-50%, 16px);
+      background: linear-gradient(155deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.04) 60%), #1c1335;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: var(--text);
+      padding: 10px 20px;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      box-shadow: 0 8px 24px rgba(5, 3, 20, 0.5);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 100;
+      backdrop-filter: blur(12px);
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    .status {
+      color: var(--text-muted);
+      margin-bottom: 20px;
+    }
+
+    .source-label {
+      color: var(--text-muted);
+      font-size: 0.8rem;
+      text-align: right;
+      margin: 0;
+    }
+
+    .error {
+      color: var(--red);
+      background: var(--red-bg);
+      border: 1px solid rgba(255, 107, 129, 0.3);
+      padding: 16px 20px;
+      border-radius: 12px;
+    }
+
+    .error strong { color: var(--text); }
+
+    /* Scanning state */
+    .scan-status {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      color: var(--text-muted);
+      margin-bottom: 20px;
+      animation: fadeInUp 0.3s ease both;
+    }
+
+    .spinner {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: 3px solid rgba(255, 255, 255, 0.12);
+      border-top-color: var(--accent-1);
+      animation: spin 0.8s linear infinite;
+      flex-shrink: 0;
+    }
+
+    .scan-status .dots span {
+      animation: blink 1.4s infinite both;
+    }
+
+    .scan-status .dots span:nth-child(2) { animation-delay: 0.2s; }
+    .scan-status .dots span:nth-child(3) { animation-delay: 0.4s; }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    @keyframes blink {
+      0%, 80%, 100% { opacity: 0.2; }
+      40% { opacity: 1; }
+    }
+
+    @keyframes fadeInUp {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .risk-banner, .card, .error {
+      animation: fadeInUp 0.4s ease both;
+    }
+
+    .card:nth-of-type(2) { animation-delay: 0.08s; }
+    .card:nth-of-type(3) { animation-delay: 0.16s; }
+
+    /* Quick-pick demo chips */
+    .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin: 0 0 28px;
+    }
+
+    .chip-label {
+      color: var(--text-muted);
+      font-size: 0.85rem;
+      margin-right: 2px;
+    }
+
+    .chip {
+      padding: 7px 16px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      color: var(--text-muted);
+      background: linear-gradient(155deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.02) 60%), var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 999px;
+      backdrop-filter: blur(12px) saturate(180%);
+      -webkit-backdrop-filter: blur(12px) saturate(180%);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      cursor: pointer;
+      transition: transform 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .chip:hover {
+      color: var(--text);
+      border-color: rgba(124, 92, 255, 0.5);
+      transform: translateY(-1px);
+      box-shadow: 0 4px 14px rgba(124, 92, 255, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    }
+
+    .chip:disabled { opacity: 0.5; cursor: default; transform: none; }
+
+    /* Shake animation for high-risk results */
+    @keyframes shake {
+      10%, 90% { transform: translateX(-1px); }
+      20%, 80% { transform: translateX(2px); }
+      30%, 50%, 70% { transform: translateX(-4px); }
+      40%, 60% { transform: translateX(4px); }
+    }
+
+    .risk-banner.red.alert {
+      animation: fadeInUp 0.4s ease both, shake 0.5s ease 0.4s;
+    }
+
+    /* Confetti for low-risk results */
+    .confetti-piece {
+      position: fixed;
+      top: -12px;
+      width: 8px;
+      height: 14px;
+      opacity: 0.9;
+      border-radius: 2px;
+      z-index: 200;
+      pointer-events: none;
+      animation: confetti-fall 1.8s ease-in forwards;
+    }
+
+    @keyframes confetti-fall {
+      0% { transform: translateY(0) rotate(0deg); opacity: 1; }
+      100% { transform: translateY(100vh) rotate(var(--rot)); opacity: 0; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="nav">
+    <div class="logo">Cert<span>Scan</span></div>
+    <div class="tag">PKI &amp; Trust Infrastructure</div>
+  </div>
+
+  <div class="container">
+    <div class="hero">
+      <h1>Certificate Risk Scanner</h1>
+      <p class="subtitle">Check a domain's SSL/TLS certificate health using Certificate Transparency data.</p>
+    </div>
+
+    <div class="search-row">
+      <input type="text" id="domainInput" placeholder="e.g. keyfactor.com" />
+      <button id="scanBtn" onclick="runScan()">Scan</button>
+    </div>
+
+    <div class="chip-row">
+      <span class="chip-label">Try it:</span>
+      <button class="chip" type="button" data-domain="keyfactor.com">keyfactor.com</button>
+      <button class="chip" type="button" data-domain="github.com">github.com</button>
+      <button class="chip" type="button" data-domain="expired.badssl.com">expired.badssl.com 💀</button>
+      <button class="chip" type="button" data-domain="self-signed.badssl.com">self-signed.badssl.com 🚩</button>
+      <button class="chip" type="button" data-domain="cloudflare.com">cloudflare.com</button>
+    </div>
+
+    <div id="results"></div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const results = document.getElementById('results');
+    const scanBtn = document.getElementById('scanBtn');
+    const domainInput = document.getElementById('domainInput');
+
+    domainInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') runScan();
+    });
+
+    document.querySelectorAll('.chip[data-domain]').forEach(chip => {
+      chip.addEventListener('click', () => {
+        domainInput.value = chip.dataset.domain;
+        runScan();
+      });
+    });
+
+    // Matches real domain names only (e.g. example.com, sub.example.co.uk)
+    const DOMAIN_REGEX = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/;
+
+    async function runScan() {
+      const domain = domainInput.value.trim().toLowerCase();
+      if (!domain) return;
+
+      if (!DOMAIN_REGEX.test(domain)) {
+        results.innerHTML = `<div class="error">Please enter a valid domain name (e.g. keyfactor.com).</div>`;
+        return;
+      }
+
+      scanBtn.disabled = true;
+      results.innerHTML = `
+        <div class="scan-status">
+          <div class="spinner"></div>
+          <span id="scanMessage">Contacting Certificate Transparency logs for ${escapeHtml(domain)}<span class="dots"><span>.</span><span>.</span><span>.</span></span></span>
+        </div>
+      `;
+
+      const scanMessages = [
+        `Contacting Certificate Transparency logs for ${escapeHtml(domain)}`,
+        'Sifting through certificate history',
+        'Mapping the subdomain galaxy',
+        'Cross-checking issuers and trust chains',
+        'Calculating risk score'
+      ];
+      let scanMessageIndex = 0;
+      const scanMessageTimer = setInterval(() => {
+        scanMessageIndex = (scanMessageIndex + 1) % scanMessages.length;
+        const el = document.getElementById('scanMessage');
+        if (el) {
+          el.innerHTML = `${scanMessages[scanMessageIndex]}<span class="dots"><span>.</span><span>.</span><span>.</span></span>`;
+        }
+      }, 1600);
+
+      try {
+        const response = await fetch(`/api/cert?domain=${encodeURIComponent(domain)}`);
+
+        if (response.status === 502) {
+          showRetryableError(
+            'Certificate Transparency data is temporarily unavailable from both crt.sh and our backup source. Please try again in a few seconds.'
+          );
+          return;
+        }
+
+        if (!response.ok) {
+          throw new Error(`Request failed with status ${response.status}`);
+        }
+
+        const text = await response.text();
+        let data;
+        try {
+          data = JSON.parse(text);
+        } catch {
+          showRetryableError('The certificate data source returned an unexpected response. Please try again in a few seconds.');
+          return;
+        }
+
+        if (!Array.isArray(data) || data.length === 0) {
+          results.innerHTML = `<p class="status">No certificates found for "${escapeHtml(domain)}".</p>`;
+          return;
+        }
+
+        const source = response.headers.get('X-Cert-Source') || 'crt.sh';
+        renderResults(domain, data, source);
+      } catch (err) {
+        results.innerHTML = `<div class="error">Error: ${escapeHtml(err.message)}</div>`;
+      } finally {
+        clearInterval(scanMessageTimer);
+        scanBtn.disabled = false;
+      }
+    }
+
+    function showRetryableError(message) {
+      results.innerHTML = `
+        <div class="error">
+          ${escapeHtml(message)}
+          <div style="margin-top: 10px;">
+            <button onclick="runScan()">Retry</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderResults(domain, certs, source) {
+      const now = new Date();
+      const hasValidCert = certs.some(c => new Date(c.not_after) > now);
+      const sourceLabel = source === 'certspotter'
+        ? 'Data source: CertSpotter (crt.sh fallback)'
+        : 'Data source: crt.sh';
+      const sourceHtml = `<p class="source-label">${escapeHtml(sourceLabel)}</p>`;
+
+      if (!hasValidCert) {
+        results.innerHTML = `
+          <div class="error">
+            No currently-valid certificates were found for "${escapeHtml(domain)}".
+            Very large domains can exceed the result limits of Certificate Transparency
+            search APIs, leaving only old/historical certs in the response. Try scanning
+            a specific subdomain instead, e.g. <strong>www.${escapeHtml(domain)}</strong>.
+          </div>
+          ${sourceHtml}
+        `;
+        return;
+      }
+
+      const primary = findPrimaryCert(domain, certs);
+      const subdomains = collectSubdomains(domain, certs);
+
+      if (!primary) {
+        const subdomainsHtml = `
+          <div class="card">
+            <h2>Subdomain Inventory <span class="sub-count">(${subdomains.length} found)</span></h2>
+            <div class="sub-toolbar">
+              <input type="text" class="sub-filter" id="subFilter" placeholder="Filter subdomains..." />
+            </div>
+            <ul class="sub-list" id="subList">
+              ${subdomains.map(s => `
+                <li data-domain="${escapeHtml(s)}">
+                  <span>${escapeHtml(s)}</span>
+                  <span class="sub-actions">
+                    <span class="copy-btn" title="Copy">⧉</span>
+                    <span title="Open in new tab">↗</span>
+                  </span>
+                </li>
+              `).join('')}
+              <li class="sub-empty hidden">No subdomains match your filter.</li>
+            </ul>
+          </div>
+        `;
+
+        results.innerHTML = `
+          <div class="error">
+            None of the certificates returned for "${escapeHtml(domain)}" are issued directly to
+            <strong>${escapeHtml(domain)}</strong> or <strong>www.${escapeHtml(domain)}</strong> — for very
+            large domains, Certificate Transparency results are often dominated by unrelated internal
+            subdomains. We found ${subdomains.length} related subdomain${subdomains.length === 1 ? '' : 's'} below;
+            try scanning one of those directly for a risk assessment.
+          </div>
+          ${subdomainsHtml}
+          ${sourceHtml}
+        `;
+
+        attachResultInteractivity();
+        return;
+      }
+
+      const expDate = new Date(primary.not_after);
+      const issuedDate = new Date(primary.not_before);
+      const today = new Date();
+      const daysLeft = Math.ceil((expDate - today) / (1000 * 60 * 60 * 24));
+
+      const risk = assessRisk(daysLeft);
+
+      const copyableRow = (label, value) => `
+        <dt>${escapeHtml(label)}</dt>
+        <dd class="copy-row" data-copy="${escapeHtml(value)}" title="Click to copy">
+          <span>${escapeHtml(value)}</span>
+          <span class="copy-icon">⧉ copy</span>
+        </dd>
+      `;
+
+      const detailsHtml = `
+        <div class="card">
+          <h2>Certificate Details</h2>
+          <dl class="details">
+            ${copyableRow('Common Name', primary.common_name)}
+            ${copyableRow('Issuer', primary.issuer_name)}
+            ${copyableRow('Issued', issuedDate.toDateString())}
+            ${copyableRow('Expires', expDate.toDateString())}
+            ${copyableRow('Days Remaining', String(daysLeft))}
+          </dl>
+        </div>
+      `;
+
+      const subdomainsHtml = `
+        <div class="card">
+          <h2>Subdomain Inventory <span class="sub-count">(${subdomains.length} found)</span></h2>
+          <div class="sub-toolbar">
+            <input type="text" class="sub-filter" id="subFilter" placeholder="Filter subdomains..." />
+          </div>
+          <ul class="sub-list" id="subList">
+            ${subdomains.map(s => `
+              <li data-domain="${escapeHtml(s)}">
+                <span>${escapeHtml(s)}</span>
+                <span class="sub-actions">
+                  <span class="copy-btn" title="Copy">⧉</span>
+                  <span title="Open in new tab">↗</span>
+                </span>
+              </li>
+            `).join('')}
+            <li class="sub-empty hidden">No subdomains match your filter.</li>
+          </ul>
+        </div>
+      `;
+
+      results.innerHTML = `
+        <div class="risk-banner ${risk.level}${risk.level === 'red' ? ' alert' : ''}">
+          <span class="risk-dot ${risk.level}"></span>
+          <div>
+            <div>${risk.title}</div>
+            <div class="risk-text">${risk.recommendation}</div>
+          </div>
+        </div>
+        ${detailsHtml}
+        ${subdomainsHtml}
+        ${sourceHtml}
+      `;
+
+      attachResultInteractivity();
+
+      if (risk.level === 'green') {
+        launchConfetti();
+      }
+    }
+
+    // Small celebratory confetti burst for healthy (low-risk) certificates
+    function launchConfetti() {
+      const colors = ['#7c5cff', '#4f8cff', '#3ddc97', '#ffc857', '#ff6b81'];
+      for (let i = 0; i < 60; i++) {
+        const piece = document.createElement('div');
+        piece.className = 'confetti-piece';
+        piece.style.left = `${Math.random() * 100}vw`;
+        piece.style.background = colors[Math.floor(Math.random() * colors.length)];
+        piece.style.animationDelay = `${Math.random() * 0.4}s`;
+        piece.style.setProperty('--rot', `${Math.random() * 360}deg`);
+        document.body.appendChild(piece);
+        setTimeout(() => piece.remove(), 2200);
+      }
+    }
+
+    function attachResultInteractivity() {
+      results.querySelectorAll('.copy-row[data-copy]').forEach(dd => {
+        dd.addEventListener('click', () => copyToClipboard(dd.dataset.copy));
+      });
+
+      results.querySelectorAll('#subList li[data-domain]').forEach(li => {
+        const domain = li.dataset.domain;
+
+        li.addEventListener('click', () => {
+          window.open(`https://${domain}`, '_blank', 'noopener');
+        });
+
+        const copyBtn = li.querySelector('.copy-btn');
+        copyBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          copyToClipboard(domain);
+        });
+      });
+
+      const subFilter = document.getElementById('subFilter');
+      if (subFilter) {
+        subFilter.addEventListener('input', () => filterSubdomains(subFilter.value));
+      }
+    }
+
+    // Pick the most relevant, currently-valid certificate for the domain.
+    // Prefers a cert whose Common Name IS the domain over large multi-SAN certs
+    // that merely happen to list the domain among hundreds of other hostnames.
+    function findPrimaryCert(domain, certs) {
+      const now = new Date();
+      const wwwDomain = `www.${domain}`;
+      const sanNames = c => (c.name_value || '').toLowerCase().split('\n').map(n => n.trim());
+      const cn = c => (c.common_name || '').toLowerCase();
+      const mostRecent = list => list.reduce((latest, c) => {
+        if (!latest) return c;
+        return new Date(c.not_before) > new Date(latest.not_before) ? c : latest;
+      }, null);
+
+      const validCerts = certs.filter(c => new Date(c.not_after) > now);
+      const pool = validCerts.length > 0 ? validCerts : certs;
+
+      // Best case: a cert whose Common Name is exactly the domain (or www.)
+      const cnMatches = pool.filter(c => cn(c) === domain || cn(c) === wwwDomain);
+      if (cnMatches.length > 0) return mostRecent(cnMatches);
+
+      // Otherwise, certs that list the domain as a SAN — prefer the most
+      // "specific" one (fewest total SANs), then the most recently issued.
+      const sanMatches = pool.filter(c => {
+        const names = sanNames(c);
+        return names.includes(domain) || names.includes(wwwDomain);
+      });
+
+      if (sanMatches.length > 0) {
+        return sanMatches.reduce((best, c) => {
+          if (!best) return c;
+          const bestSize = sanNames(best).length;
+          const cSize = sanNames(c).length;
+          if (cSize !== bestSize) return cSize < bestSize ? c : best;
+          return new Date(c.not_before) > new Date(best.not_before) ? c : best;
+        }, null);
+      }
+
+      // None of the returned certs are actually for this domain (or www.) —
+      // for very large domains the CT log result set can be dominated by
+      // unrelated subdomains. Don't guess; signal "no direct match".
+      return null;
+    }
+
+    // Build a deduplicated, sorted list of hostnames covered by these certs
+    function collectSubdomains(domain, certs) {
+      const names = new Set();
+
+      certs.forEach(c => {
+        (c.name_value || '').split('\n').forEach(name => {
+          const trimmed = name.trim().toLowerCase();
+          if (trimmed.endsWith(domain)) {
+            names.add(trimmed);
+          }
+        });
+      });
+
+      return Array.from(names).sort();
+    }
+
+    function assessRisk(daysLeft) {
+      if (daysLeft <= 0) {
+        return {
+          level: 'red',
+          title: 'EXPIRED',
+          recommendation: 'This certificate has already expired. Browsers will show security warnings to visitors — renew immediately.'
+        };
+      }
+      if (daysLeft <= 14) {
+        return {
+          level: 'red',
+          title: `HIGH RISK — ${daysLeft} day${daysLeft === 1 ? '' : 's'} remaining`,
+          recommendation: 'This certificate expires very soon. Renew it now to avoid an outage or browser warning.'
+        };
+      }
+      if (daysLeft <= 30) {
+        return {
+          level: 'yellow',
+          title: `MODERATE RISK — ${daysLeft} days remaining`,
+          recommendation: 'This certificate is approaching expiration. Schedule a renewal soon to stay ahead of it.'
+        };
+      }
+      return {
+        level: 'green',
+        title: `LOW RISK — ${daysLeft} days remaining`,
+        recommendation: 'This certificate is healthy and has plenty of time before it needs to be renewed.'
+      };
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    let toastTimer = null;
+    function showToast(message) {
+      const toast = document.getElementById('toast');
+      toast.textContent = message;
+      toast.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.remove('show'), 1800);
+    }
+
+    function copyToClipboard(text) {
+      navigator.clipboard.writeText(text).then(() => {
+        showToast(`Copied "${text}" to clipboard`);
+      }).catch(() => {
+        showToast('Could not copy to clipboard');
+      });
+    }
+
+    function filterSubdomains(query) {
+      const term = query.trim().toLowerCase();
+      const list = document.getElementById('subList');
+      const items = list.querySelectorAll('li[data-domain]');
+      const empty = list.querySelector('.sub-empty');
+      let visibleCount = 0;
+
+      items.forEach(li => {
+        const matches = li.dataset.domain.includes(term);
+        li.classList.toggle('hidden', !matches);
+        if (matches) visibleCount++;
+      });
+
+      empty.classList.toggle('hidden', visibleCount > 0);
+    }
+  </script>
+
+</body>
+</html>
